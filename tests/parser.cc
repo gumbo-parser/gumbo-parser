@@ -1874,6 +1874,29 @@ TEST_F(GumboParserTest, CDataInHTMLFragment) {
   EXPECT_STREQ("[CDATA[this is text]]", cdata->v.text.text);
 }
 
+TEST_F(GumboParserTest, CDataAtIntegrationPointInTable) {
+  // The CDATA section is buffered as text in foreign content; the
+  // character after it is handled by the in-table rules because <mi> is
+  // a MathML text integration point and <table> put us in table mode.
+  Parse("<table><math><mi><![CDATA[>]]>y");
+
+  GumboNode* body;
+  GetAndAssertBody(root_, &body);
+  ASSERT_EQ(2, GetChildCount(body));
+
+  GumboNode* math = GetChild(body, 0);
+  EXPECT_EQ(GUMBO_TAG_MATH, GetTag(math));
+  ASSERT_EQ(1, GetChildCount(math));
+
+  GumboNode* mi = GetChild(math, 0);
+  EXPECT_EQ(GUMBO_TAG_MI, GetTag(mi));
+  ASSERT_EQ(1, GetChildCount(mi));
+
+  GumboNode* text = GetChild(mi, 0);
+  EXPECT_EQ(GUMBO_NODE_TEXT, text->type);
+  EXPECT_STREQ(">y", text->v.text.text);
+}
+
 TEST_F(GumboParserTest, FormattingTagsInHeading) {
   Parse("<h2>This is <b>old</h2>text");
 

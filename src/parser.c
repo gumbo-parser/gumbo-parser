@@ -3434,7 +3434,6 @@ static bool handle_in_table(GumboParser* parser, GumboToken* token) {
     // normal, except that when we go to flush them in the handle_in_table_text,
     // we set _foster_parent_insertions if there're non-whitespace characters in
     // the buffer.
-    assert(state->_text_node._buffer.length == 0);
     state->_original_insertion_mode = state->_insertion_mode;
     state->_reprocess_current_token = true;
     set_insertion_mode(parser, GUMBO_INSERTION_MODE_IN_TABLE_TEXT);
