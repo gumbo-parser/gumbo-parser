@@ -24,6 +24,7 @@ gtest
 /visualc/gumbo.sdf
 /visualc/gumbo.opensdf
 /build
+/build-afl
 .log
 .sdf
 .opensdf

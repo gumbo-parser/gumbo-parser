@@ -26,21 +26,31 @@ gumbo_src = files(
 	'src/vector.c',
 )
 
-if get_option('fuzz')
+if get_option('fuzz') or get_option('afl')
+	if get_option('afl') and not meson.get_compiler('c').compiles('int main(void) { return __AFL_COMPILER; }')
+		error('AFL fuzzing requires afl-clang-fast. Try export CC=afl-clang-fast')
+	endif
+
 	if not meson.get_compiler('c').get_id().startswith('clang')
 		error('Fuzzing requires clang. Try export CC=clang CXX=clang++')
 	endif
 
 	fuzz_languages = ['c']
-	if add_languages('cpp', native: false)
-		fuzz_languages += 'cpp'
-		if not meson.get_compiler('cpp').get_id().startswith('clang')
-			error('Fuzzing requires clang. Try export CC=clang CXX=clang++')
+	if get_option('fuzz')
+		if add_languages('cpp', native: false)
+			fuzz_languages += 'cpp'
+			if not meson.get_compiler('cpp').get_id().startswith('clang')
+				error('Fuzzing requires clang. Try export CC=clang CXX=clang++')
+			endif
 		endif
 	endif
 
+	fuzz_sanitize = '-fsanitize=address,undefined'
+	if get_option('fuzz')
+		fuzz_sanitize = '-fsanitize=fuzzer-no-link,address,undefined'
+	endif
 	add_project_arguments(
-		'-fsanitize=fuzzer-no-link,address,undefined',
+		fuzz_sanitize,
 		'-fno-sanitize-recover=all',
 		'-fno-omit-frame-pointer',
 		language: fuzz_languages,
@@ -140,6 +150,16 @@ if get_option('fuzz')
 		'gumbo_fuzz',
 		'fuzz/fuzz_target.cc',
 		link_args: ['-fsanitize=fuzzer'],
+		link_with: [libgumbo],
+		include_directories: ['src'],
+		install: false,
+	)
+endif
+
+if get_option('afl')
+	gumbo_afl = executable(
+		'gumbo_afl',
+		'fuzz/afl_harness.c',
 		link_with: [libgumbo],
 		include_directories: ['src'],
 		install: false,
