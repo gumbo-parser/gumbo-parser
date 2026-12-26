@@ -21,12 +21,20 @@ python3 -m unittest discover -s python -p '*test.py'
 
 ## Fuzzing
 
+With `libFuzzer`:
+
 ```
 export CC=clang CXX=clang++
 meson setup --wipe buildfuzz --buildtype=debugoptimized -Dfuzz=true
 meson compile -C buildfuzz
 mkdir -p fuzz_artifacts
 UBSAN_OPTIONS=print_stacktrace=1 ./buildfuzz/gumbo_fuzz -jobs=4 -artifact_prefix=fuzz_artifacts -print_final_stats=1 fuzz/corpus
+```
+
+With `afl++`:
+
+```
+AFL_INSTANCES=4 ./fuzz/run-afl.sh
 ```
 
 ## Benchmarking
