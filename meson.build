@@ -148,7 +148,7 @@ endif
 if get_option('fuzz')
 	gumbo_fuzz = executable(
 		'gumbo_fuzz',
-		'fuzz/fuzz_target.cc',
+		'fuzz/fuzz_target.c',
 		link_args: ['-fsanitize=fuzzer'],
 		link_with: [libgumbo],
 		include_directories: ['src'],
