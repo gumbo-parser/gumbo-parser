@@ -2676,38 +2676,52 @@ static bool handle_after_head(GumboParser* parser, GumboToken* token) {
   }
 }
 
-static void destroy_node(GumboParser* parser, GumboNode* node) {
-  switch (node->type) {
-    case GUMBO_NODE_DOCUMENT: {
-      GumboDocument* doc = &node->v.document;
-      for (unsigned int i = 0; i < doc->children.length; ++i) {
-        destroy_node(parser, doc->children.data[i]);
-      }
-      gumbo_parser_deallocate(parser, (void*) doc->children.data);
-      gumbo_parser_deallocate(parser, (void*) doc->name);
-      gumbo_parser_deallocate(parser, (void*) doc->public_identifier);
-      gumbo_parser_deallocate(parser, (void*) doc->system_identifier);
-    } break;
-    case GUMBO_NODE_TEMPLATE:
-    case GUMBO_NODE_ELEMENT:
-      for (unsigned int i = 0; i < node->v.element.attributes.length; ++i) {
-        gumbo_destroy_attribute(parser, node->v.element.attributes.data[i]);
-      }
-      gumbo_parser_deallocate(parser, node->v.element.attributes.data);
-      for (unsigned int i = 0; i < node->v.element.children.length; ++i) {
-        destroy_node(parser, node->v.element.children.data[i]);
-      }
-      gumbo_parser_deallocate(parser, node->v.element.children.data);
-      break;
-    case GUMBO_NODE_TEXT:
-    case GUMBO_NODE_CDATA:
-    case GUMBO_NODE_COMMENT:
-    case GUMBO_NODE_WHITESPACE:
-    case GUMBO_NODE_PROCESSING_INSTRUCTION:
-      gumbo_parser_deallocate(parser, (void*) node->v.text.text);
-      break;
+static void destroy_node(GumboParser* parser, GumboNode* root) {
+  // Reuse `node->parent` to form a stack of nodes to destroy.
+  // No recursion, which can overflow the call stack on deeply nested nodes.
+  GumboNode* node = root;
+  while (node != NULL) {
+    GumboVector* children = NULL;
+    if (node->type == GUMBO_NODE_DOCUMENT) {
+      children = &node->v.document.children;
+    } else if (node->type == GUMBO_NODE_ELEMENT ||
+               node->type == GUMBO_NODE_TEMPLATE) {
+      children = &node->v.element.children;
+    }
+    if (children != NULL && children->length > 0) {
+      GumboNode* child = gumbo_vector_pop(parser, children);
+      child->parent = node;
+      node = child;
+      continue;
+    }
+    GumboNode* parent = (node == root) ? NULL : node->parent;
+    switch (node->type) {
+      case GUMBO_NODE_DOCUMENT: {
+        GumboDocument* doc = &node->v.document;
+        gumbo_parser_deallocate(parser, (void*) doc->children.data);
+        gumbo_parser_deallocate(parser, (void*) doc->name);
+        gumbo_parser_deallocate(parser, (void*) doc->public_identifier);
+        gumbo_parser_deallocate(parser, (void*) doc->system_identifier);
+      } break;
+      case GUMBO_NODE_TEMPLATE:
+      case GUMBO_NODE_ELEMENT:
+        for (unsigned int i = 0; i < node->v.element.attributes.length; ++i) {
+          gumbo_destroy_attribute(parser, node->v.element.attributes.data[i]);
+        }
+        gumbo_parser_deallocate(parser, node->v.element.attributes.data);
+        gumbo_parser_deallocate(parser, node->v.element.children.data);
+        break;
+      case GUMBO_NODE_TEXT:
+      case GUMBO_NODE_CDATA:
+      case GUMBO_NODE_COMMENT:
+      case GUMBO_NODE_WHITESPACE:
+      case GUMBO_NODE_PROCESSING_INSTRUCTION:
+        gumbo_parser_deallocate(parser, (void*) node->v.text.text);
+        break;
+    }
+    gumbo_parser_deallocate(parser, node);
+    node = parent;
   }
-  gumbo_parser_deallocate(parser, node);
 }
 
 // http://www.whatwg.org/specs/web-apps/current-work/complete/tokenization.html#parsing-main-inbody
