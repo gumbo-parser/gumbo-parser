@@ -18,6 +18,10 @@
 
 #include <string>
 
+#ifdef HAVE_PTHREAD_ATTR_SETSTACKSIZE
+#include <pthread.h>
+#endif
+
 #include "gtest/gtest.h"
 #include "test_utils.h"
 
@@ -168,6 +172,46 @@ TEST_F(GumboParserTest, TextOnly) {
   GumboNode* text = GetChild(body, 0);
   ASSERT_EQ(GUMBO_NODE_TEXT, text->type);
   EXPECT_STREQ("Test", text->v.text.text);
+}
+
+TEST_F(GumboParserTest, DeeplyNestedDestroyDoesNotOverflowStack) {
+#ifndef HAVE_PTHREAD_ATTR_SETSTACKSIZE
+  GTEST_SKIP() << "requires pthread_attr_setstacksize";
+#else
+  const size_t maxStackSize = 80 * 1024;
+  pthread_attr_t attr;
+  ASSERT_EQ(0, pthread_attr_init(&attr));
+  if (pthread_attr_setstacksize(&attr, maxStackSize) != 0) {
+    pthread_attr_destroy(&attr);
+    GTEST_SKIP() << "failed to set a " << maxStackSize << " byte thread stack";
+  }
+
+  std::string input;
+  for (int i = 0; i < 250000; ++i) {
+    input += "<span>";
+  }
+  for (int i = 0; i < 250000; ++i) {
+    input += "</span>";
+  }
+  Parse(input.c_str());
+  ASSERT_TRUE(root_);
+
+  struct DestroyArgs {
+    const GumboOptions* options;
+    GumboOutput* output;
+  } args = {&options_, output_};
+  output_ = NULL;
+  root_ = NULL;
+  auto destroy = [](void* arg) -> void* {
+    DestroyArgs* destroy_args = static_cast<DestroyArgs*>(arg);
+    gumbo_destroy_output(destroy_args->options, destroy_args->output);
+    return NULL;
+  };
+  pthread_t thread;
+  ASSERT_EQ(0, pthread_create(&thread, &attr, destroy, &args));
+  pthread_join(thread, NULL);
+  pthread_attr_destroy(&attr);
+#endif  // HAVE_PTHREAD_ATTR_SETSTACKSIZE
 }
 
 TEST_F(GumboParserTest, SelfClosingTagError) {

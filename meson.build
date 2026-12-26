@@ -100,6 +100,20 @@ if get_option('tests')
 	# TODO: Fallback in case gtest isn't installed
 	gtest_main = dependency('gtest_main')
 
+	# The deeply-nested destroy test runs on a fixed-size pthread stack so it
+	# doesn't depend on the host's default stack size.
+	threads = dependency('threads', required: false)
+	have_pthread_stacksize = threads.found() and meson.get_compiler('cpp').links(
+		'#include <pthread.h>\nint main(void) { pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 1 << 20); return 0; }',
+		dependencies: threads,
+	)
+	gumbo_test_deps = [gtest_main]
+	gumbo_test_cpp_args = ['-std=c++17']
+	if have_pthread_stacksize
+		gumbo_test_deps += threads
+		gumbo_test_cpp_args += '-DHAVE_PTHREAD_ATTR_SETSTACKSIZE'
+	endif
+
 	gumbo_test_src = files(
 		'tests/attribute.cc',
 		'tests/char_ref.cc',
@@ -117,10 +131,10 @@ if get_option('tests')
 	gumbo_test = executable(
 		'gumbo_test',
 		gumbo_test_src,
-		cpp_args: ['-std=c++17'],
+		cpp_args: gumbo_test_cpp_args,
 		link_with: [libgumbo],
 		include_directories: ['src'],
-		dependencies: [gtest_main],
+		dependencies: gumbo_test_deps,
 		install: false
 	)
 
