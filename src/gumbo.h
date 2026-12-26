@@ -264,7 +264,7 @@ typedef struct {
    * attribute, and you can look at original_value.data[0] and
    * original_value.data[original_value.length - 1] to determine what the quote
    * characters were.  If the attribute has no value, this will be a 0-length
-   * string.
+   * string positioned at name_end.
    */
   GumboStringPiece original_value;
 
@@ -278,10 +278,14 @@ typedef struct {
    */
   GumboSourcePosition name_end;
 
-  /** The starting position of the attribute value. */
+  /**
+   * The starting position of the attribute value, or name_end if omitted.
+   */
   GumboSourcePosition value_start;
 
-  /** The ending position of the attribute value. */
+  /**
+   * The ending position of the attribute value, or name_end if omitted.
+   */
   GumboSourcePosition value_end;
 } GumboAttribute;
 

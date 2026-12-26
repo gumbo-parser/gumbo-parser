@@ -557,6 +557,47 @@ TEST_F(GumboTokenizerTest, OpenTagWithAttributes) {
   EXPECT_EQ("link", ToString(id->original_value));
 }
 
+TEST_F(GumboTokenizerTest, AttributeWithNoValue) {
+  SetInput("<div hidden class=foo>");
+
+  ASSERT_TRUE(gumbo_lex(&parser_, &token_));
+  ASSERT_EQ(GUMBO_TOKEN_START_TAG, token_.type);
+  GumboTokenStartTag* start_tag = &token_.v.start_tag;
+  EXPECT_EQ(GUMBO_TAG_DIV, start_tag->tag);
+  ASSERT_EQ(2, start_tag->attributes.length);
+
+  GumboAttribute* hidden =
+      static_cast<GumboAttribute*>(start_tag->attributes.data[0]);
+  EXPECT_STREQ("hidden", hidden->name);
+  EXPECT_EQ("hidden", ToString(hidden->original_name));
+  EXPECT_EQ(6, hidden->name_start.column);
+  EXPECT_EQ(12, hidden->name_end.column);
+  EXPECT_STREQ("", hidden->value);
+  // An omitted value is an empty span immediately after the attribute name.
+  EXPECT_EQ(0, hidden->original_value.length);
+  EXPECT_EQ(text_ + 11, hidden->original_value.data);
+  EXPECT_EQ(1, hidden->value_start.line);
+  EXPECT_EQ(12, hidden->value_start.column);
+  EXPECT_EQ(11, hidden->value_start.offset);
+  EXPECT_EQ(1, hidden->value_end.line);
+  EXPECT_EQ(12, hidden->value_end.column);
+  EXPECT_EQ(11, hidden->value_end.offset);
+
+  GumboAttribute* clas =
+      static_cast<GumboAttribute*>(start_tag->attributes.data[1]);
+  EXPECT_STREQ("class", clas->name);
+  EXPECT_EQ(13, clas->name_start.column);
+  EXPECT_EQ(18, clas->name_end.column);
+  EXPECT_STREQ("foo", clas->value);
+  EXPECT_EQ("foo", ToString(clas->original_value));
+  EXPECT_EQ(19, clas->value_start.column);
+  EXPECT_EQ(22, clas->value_end.column);
+
+  gumbo_token_destroy(&parser_, &token_);
+  ASSERT_TRUE(gumbo_lex(&parser_, &token_));
+  EXPECT_EQ(GUMBO_TOKEN_EOF, token_.type);
+}
+
 TEST_F(GumboTokenizerTest, BogusComment1) {
   SetInput("<?xml is bogus-comment>Text");
   EXPECT_TRUE(gumbo_lex(&parser_, &token_));

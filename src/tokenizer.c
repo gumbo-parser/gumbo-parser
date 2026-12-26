@@ -807,8 +807,11 @@ static bool finish_attribute_name(GumboParser* parser) {
   copy_over_original_tag_text(
       parser, &attr->original_name, &attr->name_start, &attr->name_end);
   attr->value = gumbo_copy_stringz(parser, "");
-  copy_over_original_tag_text(
-      parser, &attr->original_value, &attr->name_start, &attr->name_end);
+  // Default to an empty value at the end of the name.
+  attr->original_value.data = utf8iterator_get_char_pointer(&tokenizer->_input);
+  attr->original_value.length = 0;
+  attr->value_start = attr->name_end;
+  attr->value_end = attr->name_end;
   gumbo_vector_add(parser, attr, attributes);
   reinitialize_tag_buffer(parser);
   return true;
