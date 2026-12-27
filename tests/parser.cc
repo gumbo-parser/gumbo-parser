@@ -1919,9 +1919,9 @@ TEST_F(GumboParserTest, CDataInHTMLFragment) {
 }
 
 TEST_F(GumboParserTest, CDataAtIntegrationPointInTable) {
-  // The CDATA section is buffered as text in foreign content; the
-  // character after it is handled by the in-table rules because <mi> is
-  // a MathML text integration point and <table> put us in table mode.
+  // <mi> is a text integration point, so the character after the
+  // CDATA (buffered by foreign content) reaches the in-table rules;
+  // <mi> is not a table-context node, so it takes the in-body path.
   Parse("<table><math><mi><![CDATA[>]]>y");
 
   GumboNode* body;
@@ -1939,6 +1939,50 @@ TEST_F(GumboParserTest, CDataAtIntegrationPointInTable) {
   GumboNode* text = GetChild(mi, 0);
   EXPECT_EQ(GUMBO_NODE_TEXT, text->type);
   EXPECT_STREQ(">y", text->v.text.text);
+}
+
+TEST_F(GumboParserTest, CharacterAtIntegrationPointInTable) {
+  // Per tests/tree_construction/tests9.dat: one
+  // foster-parenting-start-token plus one foster-parenting-character
+  // per character.
+  Parse("<!DOCTYPE html><body><table><math><mi>foo</mi></math></table>");
+
+  GumboNode* body;
+  GetAndAssertBody(root_, &body);
+  ASSERT_EQ(2, GetChildCount(body));
+
+  GumboNode* math = GetChild(body, 0);
+  EXPECT_EQ(GUMBO_TAG_MATH, GetTag(math));
+  ASSERT_EQ(1, GetChildCount(math));
+
+  GumboNode* mi = GetChild(math, 0);
+  EXPECT_EQ(GUMBO_TAG_MI, GetTag(mi));
+  ASSERT_EQ(1, GetChildCount(mi));
+
+  GumboNode* text = GetChild(mi, 0);
+  EXPECT_EQ(GUMBO_NODE_TEXT, text->type);
+  EXPECT_STREQ("foo", text->v.text.text);
+
+  EXPECT_EQ(4, output_->errors.length);
+}
+
+TEST_F(GumboParserTest, NullByteInTable) {
+  char s[] = "<!DOCTYPE html><table>\0x</table>";
+  Parse(std::string(s, sizeof(s) - 1));
+
+  GumboNode* body;
+  GetAndAssertBody(root_, &body);
+  ASSERT_EQ(2, GetChildCount(body));
+
+  GumboNode* text = GetChild(body, 0);
+  EXPECT_EQ(GUMBO_NODE_TEXT, text->type);
+  EXPECT_STREQ("x", text->v.text.text);
+
+  EXPECT_EQ(GUMBO_TAG_TABLE, GetTag(GetChild(body, 1)));
+
+  // Spec: tokenizer unexpected-null-character parse error, plus the
+  // "in table text" U+0000 clause: "Parse error. Ignore the token."
+  EXPECT_EQ(2, output_->errors.length);
 }
 
 TEST_F(GumboParserTest, FormattingTagsInHeading) {

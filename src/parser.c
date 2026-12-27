@@ -3441,13 +3441,21 @@ static bool handle_text(GumboParser* parser, GumboToken* token) {
 // http://www.whatwg.org/specs/web-apps/current-work/complete/tokenization.html#parsing-main-intable
 static bool handle_in_table(GumboParser* parser, GumboToken* token) {
   GumboParserState* state = parser->_parser_state;
-  if (token->type == GUMBO_TOKEN_CHARACTER ||
-      token->type == GUMBO_TOKEN_WHITESPACE) {
+  // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-intable
+  // The rule for a character token (U+0000 included) applies only "if the
+  // current node is table, tbody, template, tfoot, thead, or tr element".
+  if ((token->type == GUMBO_TOKEN_CHARACTER ||
+       token->type == GUMBO_TOKEN_WHITESPACE ||
+       token->type == GUMBO_TOKEN_NULL) &&
+      node_tag_in_set(get_current_node(parser),
+          (gumbo_tagset){TAG(TABLE), TAG(TBODY), TAG(TEMPLATE), TAG(TFOOT),
+              TAG(THEAD), TAG(TR)})) {
     // The "pending table character tokens" list described in the spec is
     // nothing more than the TextNodeBufferState.  We accumulate text tokens as
     // normal, except that when we go to flush them in the handle_in_table_text,
     // we set _foster_parent_insertions if there're non-whitespace characters in
     // the buffer.
+    assert(state->_text_node._buffer.length == 0);
     state->_original_insertion_mode = state->_insertion_mode;
     state->_reprocess_current_token = true;
     set_insertion_mode(parser, GUMBO_INSERTION_MODE_IN_TABLE_TEXT);
