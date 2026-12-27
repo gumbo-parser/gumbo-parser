@@ -60,15 +60,22 @@ class TestData(object):
     key=None
     for line in self.f:
       heading = self.isSectionHeading(line)
+      if key == 'description' and heading not in ('data', 'description'):
+        # Every line up to "#data" belongs to the description.
+        heading = False
       if heading:
-        if data and heading == 'data':
-          yield self.normaliseOutput(data)
+        # A test starts at its optional "#description", which comes before
+        # "#data", and at "#data" when it has none.
+        if heading == 'description' or (
+            heading == 'data' and key != 'description'):
+          if 'data' in data:
+            yield self.normaliseOutput(data)
           data = collections.defaultdict(lambda: None)
         key = heading
         data[key] = ''
       elif key is not None:
           data[key] += line
-    if data:
+    if 'data' in data:
       yield self.normaliseOutput(data)
 
   def isSectionHeading(self, line):
@@ -192,6 +199,8 @@ def BuildTestCases(cls):
           errors=test.get('errors', '').split('\n')):
         return self.impl(inner_html, input, expected, errors)
       test_func.__name__ = 'test_%s_%d' % (test_name, i + 1)
+      # unittest prints the docstring next to the name of a failing test.
+      test_func.__doc__ = test['description']
       setattr(cls, test_func.__name__, test_func)
 
 

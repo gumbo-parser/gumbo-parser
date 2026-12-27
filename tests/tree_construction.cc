@@ -31,6 +31,7 @@ struct DatCase {
   int index = 0;
   int line = 0;
   bool script_on = false;
+  std::string description;
   std::string fragment_context;
   std::string input;
   std::string expected;
@@ -43,10 +44,18 @@ bool LoadDatFile(const std::filesystem::path& path,
   std::string content((std::istreambuf_iterator<char>(in)),
                       std::istreambuf_iterator<char>());
 
-  enum class Section { kNone, kData, kDocument, kFragment, kOther };
+  enum class Section {
+    kNone,
+    kDescription,
+    kData,
+    kDocument,
+    kFragment,
+    kOther
+  };
   Section section = Section::kNone;
   bool in_case = false;
   DatCase current;
+  std::string description;
   const std::string filename = path.filename().string();
 
   auto flush = [&]() {
@@ -73,14 +82,26 @@ bool LoadDatFile(const std::filesystem::path& path,
     pos = newline + 1;
     ++line_number;
 
-    if (line == "#data") {
+    if (line == "#description") {
+      // The description opens the next case, so the previous one ends here
+      // and not at the "#data" line that follows.
+      flush();
+      description.clear();
+      section = Section::kDescription;
+    } else if (line == "#data") {
       flush();
       in_case = true;
       current = DatCase();
       current.file = filename;
       current.index = ++case_index;
       current.line = line_number;
+      current.description = description;
+      description.clear();
       section = Section::kData;
+    } else if (section == Section::kDescription) {
+      // Every line up to "#data" belongs to the description.
+      if (!description.empty()) description.push_back('\n');
+      description += line;
     } else if (line == "#document") {
       section = Section::kDocument;
     } else if (line == "#document-fragment") {
@@ -270,6 +291,9 @@ class GumboTreeConstructionTest : public ::testing::Test {
     std::cout << std::endl
               << c.file << " case " << c.index
               << " (#data at line " << c.line << ")" << std::endl;
+    if (!c.description.empty()) {
+      std::cout << "DESCRIPTION: " << c.description << std::endl;
+    }
     if (!c.fragment_context.empty()) {
       std::cout << "CONTEXT: " << c.fragment_context << std::endl;
     }
