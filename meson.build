@@ -5,13 +5,46 @@ project(
 	default_options: ['c_std=c99', 'default_library=both'],
 )
 
+description = 'HTML parser library implemented in C99'
+
 summary({
-	'Description': 'HTML parser library implemented in C99',
-	'License':    'Apache-2.0',
-	'Maintainer': 'Grigory Kirillov <me@txgk.in>',
+	'Description': description,
+	'License':     'Apache-2.0',
+	'Maintainer':  'Grigory Kirillov <me@txgk.in>',
 })
 
-gumbo_src = files(
+fuzz = get_option('fuzz')
+afl = get_option('afl')
+fuzzing = fuzz or afl
+
+languages = ['c']
+if get_option('tests') or get_option('examples')
+	add_languages('cpp', native: false)
+	languages += 'cpp'
+endif
+
+if fuzzing
+	foreach lang : languages
+		compiler = meson.get_compiler(lang)
+		if not compiler.get_id().startswith('clang')
+			error('Fuzzing requires clang compiler, got', compiler.get_id())
+		endif
+		if afl and not compiler.compiles('int main(void) { return __AFL_COMPILER; }')
+			error('Fuzzing via AFL++ requires afl wrapper. Try export CC=afl-clang-fast CXX=afl-clang-fast++')
+		endif
+	endforeach
+
+	add_project_arguments(
+		'-fsanitize=' + (fuzz ? 'fuzzer-no-link,' : '') + 'address,undefined',
+		'-fno-sanitize-recover=all',
+		'-fno-omit-frame-pointer',
+		language: languages,
+	)
+	add_project_link_arguments('-fsanitize=address,undefined', language: languages)
+endif
+
+libgumbo = library(
+	'gumbo',
 	'src/attribute.c',
 	'src/char_ref.c',
 	'src/char_ref_gperf.c',
@@ -24,68 +57,21 @@ gumbo_src = files(
 	'src/utf8.c',
 	'src/util.c',
 	'src/vector.c',
-)
-
-if get_option('fuzz') or get_option('afl')
-	if get_option('afl') and not meson.get_compiler('c').compiles('int main(void) { return __AFL_COMPILER; }')
-		error('AFL fuzzing requires afl-clang-fast. Try export CC=afl-clang-fast')
-	endif
-
-	if not meson.get_compiler('c').get_id().startswith('clang')
-		error('Fuzzing requires clang. Try export CC=clang CXX=clang++')
-	endif
-
-	fuzz_languages = ['c']
-	if get_option('fuzz')
-		if add_languages('cpp', native: false)
-			fuzz_languages += 'cpp'
-			if not meson.get_compiler('cpp').get_id().startswith('clang')
-				error('Fuzzing requires clang. Try export CC=clang CXX=clang++')
-			endif
-		endif
-	endif
-
-	fuzz_sanitize = '-fsanitize=address,undefined'
-	if get_option('fuzz')
-		fuzz_sanitize = '-fsanitize=fuzzer-no-link,address,undefined'
-	endif
-	add_project_arguments(
-		fuzz_sanitize,
-		'-fno-sanitize-recover=all',
-		'-fno-omit-frame-pointer',
-		language: fuzz_languages,
-	)
-	add_project_link_arguments(
-		'-fsanitize=address,undefined',
-		language: fuzz_languages,
-	)
-
-	fuzz_library_overrides = ['b_lundef=false']
-else
-	fuzz_library_overrides = []
-endif
-
-libgumbo = library(
-	'gumbo',
-	gumbo_src,
 	version: '4.0.1',
 	install: true,
-	override_options: fuzz_library_overrides
+	override_options: fuzzing ? ['b_lundef=false'] : [],
 )
+gumbo_dep = declare_dependency(link_with: libgumbo, include_directories: 'src')
 
 install_headers('src/gumbo.h', 'src/tag_enum.h')
-
-pkg = import('pkgconfig')
-pkg.generate(libgumbo, filebase: 'gumbo', name: 'Gumbo', description: 'HTML parser library implemented in C99')
+import('pkgconfig').generate(libgumbo, filebase: 'gumbo', name: 'Gumbo', description: description)
 
 if get_option('python')
 	if get_option('default_library') == 'static'
 		error('Python bindings require the shared library')
 	endif
 
-	python = import('python').find_installation('python3')
-
-	python.install_sources(
+	import('python').find_installation('python3').install_sources(
 		'python/gumbo/__init__.py',
 		'python/gumbo/gumboc.py',
 		'python/gumbo/html5lib_adapter.py',
@@ -95,26 +81,29 @@ if get_option('python')
 endif
 
 if get_option('tests')
-	add_languages('cpp', native: false)
-
-	# TODO: Fallback in case gtest isn't installed
-	gtest_main = dependency('gtest_main')
-
-	# The deeply-nested destroy test runs on a fixed-size pthread stack so it
-	# doesn't depend on the host's default stack size.
+	# The deeply-nested destroy test runs on a fixed-size pthread
+	# stack so it doesn't depend on the host's default stack size.
 	threads = dependency('threads', required: false)
 	have_pthread_stacksize = threads.found() and meson.get_compiler('cpp').links(
-		'#include <pthread.h>\nint main(void) { pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 1 << 20); return 0; }',
+		'''
+		#include <pthread.h>
+		int main(void) {
+			pthread_attr_t a;
+			pthread_attr_init(&a);
+			pthread_attr_setstacksize(&a, 1 << 20);
+			return 0;
+		}
+		''',
 		dependencies: threads,
 	)
-	gumbo_test_deps = [gtest_main]
-	gumbo_test_cpp_args = ['-std=c++17']
+
+	test_cpp_args = ['-std=c++17']
 	if have_pthread_stacksize
-		gumbo_test_deps += threads
-		gumbo_test_cpp_args += '-DHAVE_PTHREAD_ATTR_SETSTACKSIZE'
+		test_cpp_args += '-DHAVE_PTHREAD_ATTR_SETSTACKSIZE'
 	endif
 
-	gumbo_test_src = files(
+	gumbo_test = executable(
+		'gumbo_test',
 		'tests/attribute.cc',
 		'tests/char_ref.cc',
 		'tests/parser.cc',
@@ -126,24 +115,13 @@ if get_option('tests')
 		'tests/test_utils.cc',
 		'tests/utf8.cc',
 		'tests/vector.cc',
+		cpp_args: test_cpp_args,
+		dependencies: [gumbo_dep, dependency('gtest_main'), threads],
 	)
-
-	gumbo_test = executable(
-		'gumbo_test',
-		gumbo_test_src,
-		cpp_args: gumbo_test_cpp_args,
-		link_with: [libgumbo],
-		include_directories: ['src'],
-		dependencies: gumbo_test_deps,
-		install: false
-	)
-
 	test('gumbo_test', gumbo_test, workdir: meson.current_source_dir())
 endif
 
 if get_option('examples')
-	add_languages('cpp', native: false)
-
 	example_src = files(
 		'examples/clean_text.cc',
 		'examples/find_links.cc',
@@ -155,29 +133,16 @@ if get_option('examples')
 
 	foreach f : example_src
 		example_name = f.full_path().split('/')[-1].split('.')[0]
-		executable(example_name, f, link_with: [libgumbo], include_directories: ['src'], c_args: ['-D_XOPEN_SOURCE=700'], install: false)
+		executable(example_name, f, c_args: '-D_XOPEN_SOURCE=700', dependencies: gumbo_dep)
 	endforeach
 endif
 
-if get_option('fuzz')
-	gumbo_fuzz = executable(
-		'gumbo_fuzz',
-		'fuzz/fuzz_target.c',
-		link_args: ['-fsanitize=fuzzer'],
-		link_with: [libgumbo],
-		include_directories: ['src'],
-		install: false,
-	)
+if fuzz
+	executable('gumbo_fuzz', 'fuzz/fuzz_target.c', link_args: '-fsanitize=fuzzer', dependencies: gumbo_dep)
 endif
 
-if get_option('afl')
-	gumbo_afl = executable(
-		'gumbo_afl',
-		'fuzz/afl_harness.c',
-		link_with: [libgumbo],
-		include_directories: ['src'],
-		install: false,
-	)
+if afl
+	executable('gumbo_afl', 'fuzz/afl_harness.c', dependencies: gumbo_dep)
 endif
 
 if get_option('benchmarks')
@@ -185,17 +150,9 @@ if get_option('benchmarks')
 		warning('Benchmarking an unoptimized build, try --buildtype=release')
 	endif
 
-	gumbo_perf = executable(
-		'gumbo_perf',
-		'benchmarks/gumbo_perf.c',
-		link_with: [libgumbo],
-		include_directories: ['src'],
-		install: false,
-	)
-
 	benchmark(
 		'gumbo_perf',
-		gumbo_perf,
+		executable('gumbo_perf', 'benchmarks/gumbo_perf.c', dependencies: gumbo_dep),
 		args: files(
 			'benchmarks/arabic_newspapers.html',
 			'benchmarks/baidu.html',
