@@ -19,8 +19,7 @@ if [ -e "$OUT" ]; then
 	echo "AFL_OUT $OUT exists; remove it first" >&2
 	exit 1
 fi
-CC=afl-clang-fast "$MESON" setup \
-	-Dafl=true -Dtests=false -Dexamples=false -Dbuildtype=debugoptimized build-afl
+CC=afl-clang-fast CXX=afl-clang-fast++ "$MESON" setup -Dafl=true -Dtests=false -Dexamples=false -Dbuildtype=debugoptimized build-afl
 ninja -C build-afl gumbo_afl
 ulimit -c 0 || true
 export ASAN_OPTIONS="abort_on_error=1:halt_on_error=1:symbolize=0:detect_stack_use_after_return=1:detect_leaks=0:max_malloc_fill_size=$((1 << 30))"
