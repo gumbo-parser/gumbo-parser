@@ -987,11 +987,10 @@ static void record_end_of_element(
                                   : kGumboEmptyString;
 }
 
-static GumboNode* clone_node_recursively(GumboParser* parser, const GumboNode* src) {
+static GumboNode* clone_shallow(GumboParser* parser, const GumboNode* src) {
   if (!src) {
     return NULL;
   }
-
   switch (src->type) {
     case GUMBO_NODE_TEXT:
     case GUMBO_NODE_CDATA:
@@ -1031,18 +1030,44 @@ static GumboNode* clone_node_recursively(GumboParser* parser, const GumboNode* s
       }
 
       gumbo_vector_init(parser, se->children.length ? se->children.length : 1, &dst->children);
-      for (unsigned int i = 0; i < se->children.length; ++i) {
-        GumboNode* child_clone = clone_node_recursively(parser, se->children.data[i]);
-        if (child_clone) {
-          append_node(parser, e, child_clone);
-        }
-      }
       return e;
     }
 
     default:
       return NULL;
   }
+}
+
+static GumboNode* clone_node_recursively(GumboParser* parser, const GumboNode* src) {
+  GumboNode* root_clone = clone_shallow(parser, src);
+  if (!root_clone || (src->type != GUMBO_NODE_ELEMENT && src->type != GUMBO_NODE_TEMPLATE)) {
+    return root_clone;
+  }
+  // Iterative deep clone: parent pointers already form the stack, and the
+  // clone's child count is the cursor into the source's children.
+  const GumboNode* src_node = src;
+  GumboNode* dst_node = root_clone;
+  for (;;) {
+    const GumboVector* src_children = &src_node->v.element.children;
+    GumboVector* dst_children = &dst_node->v.element.children;
+    if (dst_children->length < src_children->length) {
+      const GumboNode* child_src = src_children->data[dst_children->length];
+      GumboNode* child_clone = clone_shallow(parser, child_src);
+      assert(child_clone != NULL);  // a document node is never a child
+      append_node(parser, dst_node, child_clone);
+      if (child_src->type == GUMBO_NODE_ELEMENT ||
+          child_src->type == GUMBO_NODE_TEMPLATE) {
+        src_node = child_src;
+        dst_node = child_clone;
+      }
+    } else if (src_node == src) {
+      break;
+    } else {
+      src_node = src_node->parent;
+      dst_node = dst_node->parent;
+    }
+  }
+  return root_clone;
 }
 
 static bool mark_path_and_find(GumboNode* node, const GumboNode* ancestor) {

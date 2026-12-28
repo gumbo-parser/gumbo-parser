@@ -1399,6 +1399,82 @@ TEST_F(GumboParserTest, SelectedcontentContentPersistsWhileFormPointerInside) {
   EXPECT_EQ(GUMBO_TAG_FORM, GetTag(GetChild(selectedcontent, 0)));
 }
 
+TEST_F(GumboParserTest, SelectedcontentDeepCloneDoesNotOverflowStack) {
+#ifndef HAVE_PTHREAD_ATTR_SETSTACKSIZE
+  GTEST_SKIP() << "requires pthread_attr_setstacksize";
+#else
+  const size_t maxStackSize = 80 * 1024;
+  pthread_attr_t attr;
+  ASSERT_EQ(0, pthread_attr_init(&attr));
+  if (pthread_attr_setstacksize(&attr, maxStackSize) != 0) {
+    pthread_attr_destroy(&attr);
+    GTEST_SKIP() << "failed to set a " << maxStackSize << " byte thread stack";
+  }
+
+  std::string input = "<select><button><selectedcontent></button><option>";
+  for (int i = 0; i < 200000; ++i) {
+    input += "<span>";
+  }
+  for (int i = 0; i < 200000; ++i) {
+    input += "</span>";
+  }
+  input += "</option>";
+
+  struct ParseArgs {
+    const GumboOptions* options;
+    const char* input;
+    GumboOutput* output;
+  } args = {&options_, input.c_str(), NULL};
+  pthread_t thread;
+  ASSERT_EQ(0, pthread_create(&thread, &attr, [](void* arg) -> void* {
+    ParseArgs* parse_args = static_cast<ParseArgs*>(arg);
+    parse_args->output = gumbo_parse_with_options(
+        parse_args->options, parse_args->input, strlen(parse_args->input));
+    return NULL;
+  }, &args));
+  pthread_join(thread, NULL);
+  pthread_attr_destroy(&attr);
+  output_ = args.output;
+  ASSERT_TRUE(output_ != NULL);
+  root_ = output_->document;
+
+  GumboNode* body;
+  GetAndAssertBody(root_, &body);
+  GumboNode* select = GetChild(body, 0);
+  ASSERT_EQ(GUMBO_TAG_SELECT, GetTag(select));
+  GumboNode* selectedcontent = GetChild(GetChild(select, 0), 0);
+  ASSERT_EQ(GUMBO_TAG_SELECTEDCONTENT, GetTag(selectedcontent));
+  ASSERT_EQ(1, GetChildCount(selectedcontent));
+  ASSERT_EQ(GUMBO_TAG_SPAN, GetTag(GetChild(selectedcontent, 0)));
+  int depth = 0;
+  for (GumboNode* node = GetChild(selectedcontent, 0);
+       node != NULL && node->type == GUMBO_NODE_ELEMENT &&
+       GetTag(node) == GUMBO_TAG_SPAN;
+       node = GetChildCount(node) > 0 ? GetChild(node, 0) : NULL) {
+    ++depth;
+  }
+  ASSERT_EQ(200000, depth);
+#endif  // HAVE_PTHREAD_ATTR_SETSTACKSIZE
+}
+
+TEST_F(GumboParserTest, SelectedcontentDeepClonePreservesSiblingsAfterNested) {
+  Parse("<select><button><selectedcontent></button><option><div><span>x</span><b>after</b><i>third</i></div></option>");
+
+  GumboNode* body;
+  GetAndAssertBody(root_, &body);
+  GumboNode* select = GetChild(body, 0);
+  ASSERT_EQ(GUMBO_TAG_SELECT, GetTag(select));
+  GumboNode* selectedcontent = GetChild(GetChild(select, 0), 0);
+  ASSERT_EQ(GUMBO_TAG_SELECTEDCONTENT, GetTag(selectedcontent));
+  ASSERT_EQ(1, GetChildCount(selectedcontent));
+  GumboNode* cloned_div = GetChild(selectedcontent, 0);
+  EXPECT_EQ(GUMBO_TAG_DIV, GetTag(cloned_div));
+  ASSERT_EQ(3, GetChildCount(cloned_div));
+  EXPECT_EQ(GUMBO_TAG_SPAN, GetTag(GetChild(cloned_div, 0)));
+  EXPECT_EQ(GUMBO_TAG_B, GetTag(GetChild(cloned_div, 1)));
+  EXPECT_EQ(GUMBO_TAG_I, GetTag(GetChild(cloned_div, 2)));
+}
+
 TEST_F(GumboParserTest, ImplicitColgroup) {
   Parse("<table><col /><col /></table>");
 
