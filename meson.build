@@ -1,7 +1,7 @@
 project(
 	'gumbo-parser',
 	'c',
-	version: '0.14.1',
+	version: '0.14.2',
 	default_options: ['c_std=c99', 'default_library=both'],
 )
 
@@ -57,7 +57,7 @@ libgumbo = library(
 	'src/utf8.c',
 	'src/util.c',
 	'src/vector.c',
-	version: '4.0.1',
+	version: '4.0.2',
 	install: true,
 	override_options: fuzzing ? ['b_lundef=false'] : [],
 )

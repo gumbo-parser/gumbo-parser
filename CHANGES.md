@@ -1,3 +1,29 @@
+## Gumbo 0.14.2 (2027-01-01)
+
+This is a hotfix release with no API/ABI changes.
+
+#### Library
+
+* char_ref: fix integer overflow in numeric character references
+* parser: adjust scope and special element lists according to the spec (WPT conformance)
+* parser: avoid stack overflow when cloning deeply nested subtrees, feat. NRK (crash fix)
+* parser: avoid stack overflow when destroying deeply nested trees, feat. NRK (crash fix)
+* parser: fix stale `index_within_parent` when `<frameset>` replaces `<body>`, feat. Mike Dalessio
+* parser: gate in-table-text on table-context nodes per spec, feat. NRK (crash fix for assert-enabled builds)
+
+#### Infrastructure
+
+* benchmarks: better benchmarking tool
+* ci: enable pipelines for PRs
+* fuzz: add testing facilities using AFL++, feat. NRK
+
+#### Mentions
+
+* Mike Dalessio (@flavorjones) thanks for https://codeberg.org/gumbo-parser/gumbo-parser/pulls/47#issuecomment-30801644, [PR 3744 (GitHub)](https://github.com/sparklemotion/nokogiri/pull/3744)
+* NRK (@NRK) thanks for #47, #48, #49, #51
+
+### This release is fully compliant with WPT tree construction tests (2026-11-16, [8746baf](https://github.com/web-platform-tests/wpt/tree/8746bafe086e036b5e5be028ac200e4a595ef3d0/html/syntax/parsing/resources))
+
 ## Gumbo 0.14.1 (2026-09-27)
 
 This is a hotfix release with no API/ABI changes.
